@@ -1,0 +1,279 @@
+<!doctype html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Tineen</title>
+<link href="https://fonts.googleapis.com/css2?family=Amiri:wght@700&family=Tajawal:wght@400;700&display=swap" rel="stylesheet">
+<style>
+:root{--bg:#f2f6fc;--card:#fff;--ink:#101f36;--mute:#5a6b85;--green:#1259c3;--gold:#38a3e8;--line:#d6e1f1;color-scheme:light}
+@media(prefers-color-scheme:dark){:root{--bg:#0b1424;--card:#121f36;--ink:#e8effa;--mute:#97a9c5;--green:#69a8ff;--gold:#5cc0ff;--line:#223455;color-scheme:dark}}
+*{box-sizing:border-box;margin:0}
+body{font-family:Tajawal,sans-serif;background:var(--bg);color:var(--ink);line-height:1.7}
+header{position:sticky;top:0;z-index:2;background:var(--bg);border-bottom:1px solid var(--line);padding:calc(8px + env(safe-area-inset-top)) 16px 8px;display:flex;justify-content:space-between;align-items:center}
+h1{font:700 30px Amiri,serif;color:var(--green)}
+main{max-width:520px;margin:auto;padding:12px 12px 90px}
+nav{position:fixed;bottom:0;inset-inline:0;display:flex;background:var(--card);border-top:1px solid var(--line);padding-bottom:env(safe-area-inset-bottom)}
+button,input,textarea,select{font:inherit;color:inherit}
+button{cursor:pointer;background:none;border:0}
+nav button{flex:1;padding:12px 2px;font-size:13px;color:var(--mute)}
+nav button.on{color:var(--green);font-weight:700;box-shadow:inset 0 3px var(--gold)}
+article{background:var(--card);border:1px solid var(--line);border-radius:14px;overflow:hidden;margin-bottom:14px}
+article h3,article p,article small{display:block;padding:4px 14px;white-space:pre-wrap;overflow-wrap:anywhere}
+article img,article video{display:block;width:100%}
+article video{max-height:80vh;object-fit:contain;background:#000}
+.dua{text-align:center;border-top:4px solid var(--gold);padding:10px 0}
+.dua p{font:700 22px/2.1 Amiri,serif}
+small{color:var(--mute)}
+.reels{height:calc(100dvh - 170px);overflow-y:auto;scroll-snap-type:y mandatory}
+.reels article{height:100%;scroll-snap-align:start;background:#000;color:#fff;position:relative;display:flex;justify-content:center}
+.reels video{width:100%;height:100%;max-height:none}
+.reels .cap{position:absolute;bottom:55px;inset-inline:0;text-shadow:0 1px 4px #000;pointer-events:none}
+.empty{text-align:center;color:var(--mute);padding:50px 0}
+dialog{margin:auto;width:min(92vw,420px);background:var(--card);color:var(--ink);border:1px solid var(--line);border-radius:16px;padding:18px}
+form{display:grid;gap:10px}
+input,textarea,select{width:100%;background:var(--bg);border:1px solid var(--line);border-radius:8px;padding:9px}
+.btn{background:var(--green);color:var(--bg);border-radius:8px;padding:10px;font-weight:700}
+.del{color:#d0473b;padding:8px 14px}
+[hidden]{display:none!important}
+</style>
+</head>
+<body>
+<header><h1 id="adminBtn" dir="ltr">Tineen</h1></header>
+<main>
+<div id="list"><p class="empty">جارٍ التحميل…</p></div>
+</main>
+<nav>
+<button data-t="home" class="on">الرئيسية</button>
+<button data-t="video">الفيديوهات</button>
+</nav>
+
+<dialog id="dlg">
+<form id="login">
+  <h3>دخول الإدارة</h3>
+  <input id="email" type="email" placeholder="البريد" required>
+  <input id="pass" type="password" placeholder="كلمة المرور" required>
+  <button class="btn">دخول</button>
+</form>
+<form id="pub" hidden>
+  <h3>نشر جديد</h3>
+  <select id="type"><option value="news">خبر</option><option value="video">فيديو</option></select>
+  <textarea id="text" rows="4" placeholder="النص"></textarea>
+  <select id="ratio"></select>
+  <input id="file" type="file" accept="image/*,video/*">
+  <button class="btn" id="send">نشر</button>
+  <button type="button" id="out">تسجيل الخروج</button>
+</form>
+<p id="msg" role="status"></p>
+<button id="close">إغلاق</button>
+</dialog>
+
+<script type="module">
+import {initializeApp} from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
+import {getFirestore,collection,addDoc,deleteDoc,doc,onSnapshot,query,orderBy,serverTimestamp} from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
+import {getAuth,signInWithEmailAndPassword,signOut,onAuthStateChanged,signInAnonymously} from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
+import {createClient} from "https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/+esm";
+
+const app=initializeApp({apiKey:"AIzaSyBDCTlk1XWhEGhYhMY5gqipKuwQ0jIj0Rk",authDomain:"afnan-d41fa.firebaseapp.com",projectId:"afnan-d41fa",storageBucket:"afnan-d41fa.firebasestorage.app",messagingSenderId:"272846975793",appId:"1:272846975793:web:6ad14c7b57723c90767610"});
+const db=getFirestore(app), auth=getAuth(app);
+const sb=createClient("https://pvlapoozasnxxwvliund.supabase.co","sb_publishable_xpeuLIJpLcMV98Kq1Bc_kg_j3uagrP6");
+const bucket=()=>sb.storage.from("Afnan");
+const posts=collection(db,"tineen_posts");
+const $=id=>document.getElementById(id);
+let items=[], tab="home", admin=false, loaded=false, failed=false;
+
+function el(tag,text,cls){const e=document.createElement(tag);if(text)e.textContent=text;if(cls)e.className=cls;return e}
+
+const rtf=new Intl.RelativeTimeFormat("ar",{numeric:"always"});
+function ago(ms){
+  const sec=Math.max(0,(Date.now()-ms)/1000);
+  if(sec<60)return "الآن";
+  const [size,unit]=sec<3600?[60,"minute"]:sec<86400?[3600,"hour"]:[86400,"day"];
+  return rtf.format(-Math.floor(sec/size),unit);
+}
+setInterval(()=>document.querySelectorAll("[data-ts]").forEach(e=>e.textContent=ago(+e.dataset.ts)),30000);
+
+function card(p){
+  const a=el("article");
+  if(p.url){
+    const m=el(p.media==="video"?"video":"img");
+    m.src=p.url;
+    if(p.media==="video"){m.controls=true;m.playsInline=true;m.loop=true;m.preload="metadata";if(p.poster){m.poster=p.poster;m.preload="none"}}
+    else{m.alt="";m.loading="lazy"}
+    a.append(m);
+  }
+  const c=el("div",null,"cap");
+  if(p.text)c.append(el("p",p.text));
+  if(p.createdAt){const t=el("small",ago(p.createdAt.toMillis()));t.dataset.ts=p.createdAt.toMillis();c.append(t)}
+  a.append(c);
+  if(admin){
+    const d=el("button","حذف","del");
+    d.onclick=async()=>{
+      if(!confirm("حذف هذا المحتوى؟"))return;
+      try{await deleteDoc(doc(db,"tineen_posts",p.id));if(p.path)await bucket().remove([p.path,p.posterPath].filter(Boolean))}
+      catch(e){alert("تعذر الحذف: "+e.message)}
+    };
+    (tab==="video"?c:a).append(d);
+    d.style.pointerEvents="auto";
+  }
+  return a;
+}
+
+const watcher=new IntersectionObserver(es=>es.forEach(e=>{
+  if(e.isIntersecting)e.target.play().catch(()=>{});else e.target.pause();
+}),{threshold:.7});
+
+const MONTH=30*24*3600*1000;
+const expired=p=>p.createdAt&&Date.now()-p.createdAt.toMillis()>MONTH;
+const busy=new Set();
+async function cleanup(){
+  if(!auth.currentUser)return;
+  const old=[...items.filter(expired).map(p=>["tineen_posts",p])];
+  for(const [col,p] of old){
+    if(busy.has(p.id))continue;
+    busy.add(p.id);
+    try{
+      const files=[p.path,p.posterPath].filter(Boolean);
+      if(files.length){const {error}=await bucket().remove(files);if(error)throw error}
+      await deleteDoc(doc(db,col,p.id));
+    }catch(e){console.warn(e)}
+    busy.delete(p.id);
+  }
+}
+
+function render(){
+  watcher.disconnect();
+  $("list").className=tab==="video"?"reels":"";
+  if(!loaded&&!failed)return $("list").replaceChildren(el("p","جارٍ التحميل…","empty"));
+  const type=tab==="video"?"video":"news";
+  const shown=items.filter(p=>p.type===type&&!expired(p));
+  $("list").replaceChildren(...shown.map(card));
+  if(!shown.length)$("list").append(el("p",failed?"تعذر تحميل المحتوى. تأكد من الاتصال وقواعد Firestore.":"لا يوجد محتوى بعد","empty"));
+  if(tab==="video")$("list").querySelectorAll("video").forEach(v=>watcher.observe(v));
+}
+
+document.querySelector("nav").onclick=e=>{
+  if(!e.target.dataset.t)return;
+  tab=e.target.dataset.t;
+  document.querySelectorAll("nav button").forEach(b=>b.classList.toggle("on",b===e.target));
+  render();scrollTo(0,0);
+};
+
+onSnapshot(query(posts,orderBy("createdAt","desc")),
+  s=>{items=s.docs.map(d=>({id:d.id,...d.data()}));loaded=true;failed=false;cleanup();render()},
+  ()=>{failed=true;render()});
+onAuthStateChanged(auth,u=>{if(!u)signInAnonymously(auth).catch(()=>{});admin=!!u&&!u.isAnonymous;cleanup();$("login").hidden=admin;$("pub").hidden=!admin;render()});
+$("adminBtn").onclick=()=>$("dlg").showModal();
+$("close").onclick=()=>$("dlg").close();
+$("out").onclick=()=>{signOut(auth);sb.auth.signOut()};
+
+$("login").onsubmit=async e=>{
+  e.preventDefault();$("msg").textContent="جارٍ الدخول…";
+  const email=$("email").value.trim(), password=$("pass").value;
+  try{
+    const {error}=await sb.auth.signInWithPassword({email,password});
+    if(error)throw error;
+    await signInWithEmailAndPassword(auth,email,password);
+    $("msg").textContent="";
+  }catch(err){$("msg").textContent="تعذر الدخول: "+err.message}
+};
+
+function ratios(){
+  const list=$("type").value==="video"?["9:16","16:9"]:["1:1","16:9"];
+  $("ratio").replaceChildren(...list.map(v=>{const o=el("option","القياس "+v);o.value=v;return o}));
+}
+$("type").onchange=ratios;ratios();
+
+function cover(ctx,src,sw,sh,w,h){
+  const k=Math.max(w/sw,h/sh);
+  ctx.drawImage(src,(w-sw*k)/2,(h-sh*k)/2,sw*k,sh*k);
+}
+
+async function shrinkImage(file,ratio){
+  const img=await createImageBitmap(file), c=document.createElement("canvas"), [a,b]=ratio.split(":");
+  let best;
+  for(let w=1280;w>=320;w=Math.round(w*.85)){
+    c.width=w;c.height=Math.round(w*b/a);
+    cover(c.getContext("2d"),img,img.width,img.height,c.width,c.height);
+    let lo=.4,hi=.95;
+    for(let i=0;i<7;i++){
+      const q=(lo+hi)/2, out=await new Promise(ok=>c.toBlob(ok,"image/jpeg",q));
+      if(out.size>100*1024)hi=q;else{best=out;lo=q}
+    }
+    if(best)return best;
+  }
+  throw new Error("تعذر ضغط الصورة");
+}
+
+async function shrinkVideo(file,ratio,ac,say){
+  if(!window.MediaRecorder||!HTMLCanvasElement.prototype.captureStream)throw new Error("متصفحك لا يدعم ضغط الفيديو");
+  const v=document.createElement("video"), c=document.createElement("canvas");
+  [c.width,c.height]=ratio==="9:16"?[480,854]:[854,480];
+  const src=URL.createObjectURL(file);
+  try{
+    v.src=src;v.playsInline=true;
+    await new Promise((ok,no)=>{v.onloadeddata=ok;v.onerror=()=>no(new Error("صيغة الفيديو غير مدعومة"))});
+    const out=ac.createMediaStreamDestination();
+    ac.createMediaElementSource(v).connect(out);
+    const stream=c.captureStream(30);
+    out.stream.getAudioTracks().forEach(t=>stream.addTrack(t));
+    const mime=["video/mp4;codecs=avc1.42E01E,mp4a.40.2","video/mp4","video/webm;codecs=vp8,opus","video/webm"].find(t=>MediaRecorder.isTypeSupported(t));
+    const rec=new MediaRecorder(stream,{mimeType:mime,videoBitsPerSecond:900000,audioBitsPerSecond:96000}), parts=[];
+    rec.ondataavailable=e=>e.data.size&&parts.push(e.data);
+    const done=new Promise(ok=>rec.onstop=ok), ctx=c.getContext("2d");
+    const at=.1+Math.random()*.8;let poster;
+    const snap=()=>poster=new Promise(ok=>c.toBlob(ok,"image/jpeg",.8));
+    const draw=()=>{
+      cover(ctx,v,v.videoWidth,v.videoHeight,c.width,c.height);
+      if(!poster&&v.currentTime/v.duration>=at)snap();
+      say(`جارٍ ضغط الفيديو ${Math.round(v.currentTime/v.duration*100)||0}%`);
+      if(!v.ended)requestAnimationFrame(draw);
+    };
+    await v.play();
+    rec.start(1000);draw();
+    await new Promise(ok=>v.onended=ok);
+    if(!poster)snap();
+    rec.stop();await done;
+    return {blob:new Blob(parts,{type:mime.split(";")[0]}),poster:await poster};
+  }finally{URL.revokeObjectURL(src)}
+}
+
+$("pub").onsubmit=async e=>{
+  e.preventDefault();
+  const type=$("type").value, f=$("file").files[0];
+  const text=$("text").value.trim(), ratio=$("ratio").value;
+  const say=t=>$("msg").textContent=t;
+  if(type==="video"&&!f?.type.startsWith("video/"))return say("اختر ملف فيديو");
+  if(f&&type==="news"&&!f.type.startsWith("image/")&&!f.type.startsWith("video/"))return say("ملف غير مدعوم");
+  if(!f&&!text)return say("أضف نصًا أو ملفًا");
+  const ac=f?.type.startsWith("video/")?new AudioContext():null;ac?.resume();
+  $("send").disabled=true;say("جارٍ النشر…");
+  try{
+    let url="",path="",media="",poster="",posterPath="";
+    if(f){
+      const isVideo=f.type.startsWith("video/");
+      const video=isVideo?await shrinkVideo(f,ratio,ac,say):null;
+      const data=video?video.blob:await shrinkImage(f,ratio);
+      const ext=!isVideo?"jpg":data.type.includes("mp4")?"mp4":"webm";
+      path=`tineen/${crypto.randomUUID()}.${ext}`;
+      say("جارٍ الرفع…");
+      const {error}=await bucket().upload(path,data,{contentType:data.type});
+      if(error)throw error;
+      url=bucket().getPublicUrl(path).data.publicUrl;
+      if(video?.poster){
+        posterPath=path.replace(/\.\w+$/,"-cover.jpg");
+        const up=await bucket().upload(posterPath,video.poster,{contentType:"image/jpeg"});
+        if(up.error)throw up.error;
+        poster=bucket().getPublicUrl(posterPath).data.publicUrl;
+      }
+      media=f.type.startsWith("video/")?"video":"image";
+    }
+    await addDoc(posts,{type,text,url,path,media,poster,posterPath,createdAt:serverTimestamp()});
+    $("pub").reset();ratios();say("تم النشر");
+  }catch(err){say("تعذر النشر: "+err.message)}
+  ac?.close();
+  $("send").disabled=false;
+};
+</script>
+</body>
+</html>
